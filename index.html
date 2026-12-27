@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>NEON RIDGE: Wasteland Outlaws</title>
+  <style>
+    *{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#090713;color:#dffcff;font-family:Arial,sans-serif}
+    canvas{display:block;width:100vw;height:100vh}
+    #ui{position:fixed;inset:0;pointer-events:none;text-shadow:0 0 8px #00e5ff}
+    #brand{position:absolute;left:20px;top:18px;font-weight:900;font-size:18px;letter-spacing:3px}
+    #hud{position:absolute;left:20px;top:48px;width:220px;border-left:3px solid #00e5ff;padding:8px 12px;background:#07131b99}
+    #controls{position:absolute;right:18px;top:18px;text-align:right;font-size:12px;background:#07131b99;padding:8px 10px}
+    #objective{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);letter-spacing:2px;font-size:13px}
+    #start{position:absolute;inset:0;display:grid;place-items:center;background:radial-gradient(circle,#201038cc,#07060dcc);pointer-events:auto}
+    #start.hidden{display:none}
+    .panel{text-align:center;border:1px solid #00e5ff;padding:28px 38px;background:#090713dc;box-shadow:0 0 35px #00e5ff55}
+    h1{margin:0 0 8px;color:#ff4ca8;letter-spacing:5px;font-size:36px;text-shadow:0 0 18px #ff4ca8}
+    button{margin-top:18px;border:1px solid #00e5ff;background:#00e5ff22;color:white;padding:12px 22px;font-weight:bold;letter-spacing:2px;cursor:pointer}
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="ui">
+    <div id="brand">NEON RIDGE // OUTLAW RUN</div>
+    <div id="hud">Hull <span id="health">100</span><br>Speed <span id="speed">0</span> km/h<br>Raiders <span id="raiders">0</span></div>
+    <div id="controls">W/S Accelerate • A/D Steer<br>SHIFT Boost • SPACE Brake • CLICK Fire</div>
+    <div id="objective">OBJECTIVE: SURVIVE THE RAIDER AMBUSH</div>
+  </div>
+  <div id="start">
+    <div class="panel">
+      <h1>NEON RIDGE</h1>
+      <div>WASTELAND OUTLAWS // PLAYABLE SLICE</div>
+      <button id="play">START OUTLAW RUN</button>
+    </div>
+  </div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let w,h,dpr,started=false,last=0,shake=0;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);w=innerWidth;h=innerHeight;canvas.width=w*dpr;canvas.height=h*dpr;canvas.style.width=w+'px';canvas.style.height=h+'px';ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+const keys={};addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+canvas.addEventListener('mousedown',e=>{if(started)shoot()});
+const player={x:0,y:0,a:-Math.PI/2,vx:0,vy:0,hp:100,cool:0,boost:0};
+let enemies=[],bullets=[],dust=[];
+function reset(){
+ Object.assign(player,{x:0,y:0,a:-Math.PI/2,vx:0,vy:0,hp:100,cool:0,boost:0});
+ enemies=[];bullets=[];dust=[];
+ for(let i=0;i<7;i++)enemies.push({x:(Math.random()<.5?-1:1)*(180+Math.random()*420),y:-550+Math.random()*1100,hp:60,a:0});
+}
+reset();
+document.getElementById('play').onclick=()=>{started=true;document.getElementById('start').classList.add('hidden');reset()};
+function shoot(){
+ if(player.cool>0)return;
+ player.cool=.16;
+ bullets.push({x:player.x+Math.cos(player.a)*24,y:player.y+Math.sin(player.a)*24,vx:Math.cos(player.a)*700+player.vx,vy:Math.sin(player.a)*700+player.vy,life:1.2});
+}
+function wrap(a){
+ if(a.x<-1100)a.x=1100;if(a.x>1100)a.x=-1100;if(a.y<-1100)a.y=1100;if(a.y>1100)a.y=-1100;
+}
+function update(dt){
+ if(!started)return;
+ player.cool-=dt;
+ let thrust=0;
+ if(keys.w||keys.arrowup)thrust=1;if(keys.s||keys.arrowdown)thrust=-.55;
+ if(keys[' '])thrust*=.15;
+ if(keys.shift&&thrust>0){player.boost=1;thrust*=2}
+ else player.boost=0;
+ const ca=Math.cos(player.a),sa=Math.sin(player.a);
+ player.vx+=ca*thrust*240*dt;player.vy+=sa*thrust*240*dt;
+ let steer=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0);
+ let sp=Math.hypot(player.vx,player.vy);
+ if(sp>5)player.a+=steer*2.1*Math.min(1,sp/120)*dt*(thrust<0?-1:1);
+ if(keys[' ']){player.vx*=Math.pow(.08,dt);player.vy*=Math.pow(.08,dt)}
+ else{player.vx*=Math.pow(.992,dt);player.vy*=Math.pow(.992,dt)}
+ let max=player.boost?520:330;if(sp>max){player.vx*=max/sp;player.vy*=max/sp}
+ player.x+=player.vx*dt;player.y+=player.vy*dt;wrap(player);
+ if(Math.random()<.35&&sp>30)dust.push({x:player.x-Math.cos(player.a)*18,y:player.y-Math.sin(player.a)*18,r:3+Math.random()*5,a:.35,life:1});
+ for(const d of dust)d.life-=dt,d.r+=dt*8;
+ dust=dust.filter(d=>d.life>0);
+ for(const e of enemies){
+  let dx=player.x-e.x,dy=player.y-e.y,l=Math.hypot(dx,dy)||1;
+  e.a=Math.atan2(dy,dx);e.x+=dx/l*75*dt;e.y+=dy/l*75*dt;
+  if(l<38&&enemies.indexOf(e)%1===0){player.hp-=18*dt;shake=5}
+ }
+ for(const b of bullets){b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt}
+ bullets=bullets.filter(b=>b.life>0);
+ for(const b of bullets)for(const e of enemies){
+  if(Math.hypot(b.x-e.x,b.y-e.y)<28){e.hp-=40;b.life=0;shake=3}
+ }
+ for(let i=enemies.length-1;i>=0;i--)if(enemies[i].hp<=0)enemies.splice(i,1);
+ bullets=bullets.filter(b=>b.life>0);
+ if(player.hp<=0){started=false;document.getElementById('start').classList.remove('hidden');document.querySelector('.panel div').textContent='BIKE WRECKED // RUN AGAIN';document.getElementById('play').textContent='RESTART RUN'}
+ document.getElementById('health').textContent=Math.max(0,Math.ceil(player.hp));
+ document.getElementById('speed').textContent=Math.round(sp*3.6/10);
+ document.getElementById('raiders').textContent=enemies.length;
+}
+function line(x1,y1,x2,y2,c,w=1){ctx.strokeStyle=c;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke()}
+function world(screenX,screenY){return [w/2+(screenX-player.x)+(Math.random()*shake-shake/2),h/2+(screenY-player.y)+(Math.random()*shake-shake/2)]}
+function render(){
+ ctx.fillStyle='#5b2118';ctx.fillRect(0,0,w,h);
+ ctx.save();ctx.translate(w/2-player.x,h/2-player.y);
+ ctx.fillStyle='#7a3526';
+ for(let x=-1200;x<1200;x+=180)for(let y=-1200;y<1200;y+=180){ctx.globalAlpha=.12;ctx.beginPath();ctx.arc(x,y,55,0,7);ctx.fill()}
+ ctx.globalAlpha=1;
+ ctx.fillStyle='#2b1724';ctx.fillRect(-1200,-1100,180,2200);ctx.fillRect(1020,-1100,180,2200);
+ ctx.fillStyle='#8f4630';
+ for(let y=-1000;y<1000;y+=150){ctx.fillRect(-1120,y,90,35);ctx.fillRect(1030,y+70,90,35)}
+ ctx.fillStyle='#102b35';
+ for(let i=-800;i<800;i+=260){ctx.fillRect(i,-760,18,150);ctx.fillRect(i+100,650,18,170)}
+ ctx.fillStyle='#00d9ff';ctx.globalAlpha=.7;
+ for(let i=-800;i<800;i+=260){ctx.fillRect(i,-610,18,4);ctx.fillRect(i+100,650,18,4)}
+ ctx.globalAlpha=1;
+ for(const d of dust){ctx.fillStyle=`rgba(210,120,70,${d.a*d.life})`;ctx.beginPath();ctx.arc(d.x,d.y,d.r,0,7);ctx.fill()}
+ for(const e of enemies){ctx.save();ctx.translate(e.x,e.y);ctx.rotate(e.a);ctx.fillStyle='#32141c';ctx.fillRect(-18,-10,36,20);ctx.fillStyle='#ff3678';ctx.fillRect(8,-3,12,6);ctx.restore()}
+ for(const b of bullets){ctx.fillStyle='#65ffff';ctx.shadowColor='#00ffff';ctx.shadowBlur=12;ctx.beginPath();ctx.arc(b.x,b.y,4,0,7);ctx.fill();ctx.shadowBlur=0}
+ ctx.save();ctx.translate(player.x,player.y);ctx.rotate(player.a+Math.PI/2);ctx.fillStyle='#111722';ctx.fillRect(-14,-22,28,44);ctx.fillStyle='#00cfff';ctx.fillRect(-14,-8,28,4);ctx.fillStyle='#111';ctx.fillRect(-18,-18,7,15);ctx.fillRect(11,-18,7,15);ctx.fillRect(-18,8,7,15);ctx.fillRect(11,8,7,15);ctx.restore();
+ ctx.restore();
+}
+function loop(t){let dt=Math.min(.033,(t-last)/1000||0);last=t;update(dt);render();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+</script>
+</body>
+</html>
